@@ -3,6 +3,8 @@
  * the same position, derived only from the (server-corrected) UTC clock.
  * Durations are the real YouTube lengths of the DJ Cara playlist
  * (PLv2IGBk7nw2N7ibp1azSzGAAHYRncfaFN), so update them together with ids.
+ * Every 3-5 songs there's an ad break of 3-6 commercials, each one a chapter
+ * of the single GTA V commercials video.
  */
 
 export interface Track {
@@ -64,9 +66,140 @@ export const TRACKS: Track[] = [
   { id: "rTYlbJ0iSzQ", title: "With Every Heartbeat", duration: 253 },
 ];
 
+/** The GTA V Radio Commercials video; each ad is one of its chapters. */
+const COMMERCIALS_VIDEO = "2QF_sZa-qk0";
+const COMMERCIALS_END = 4452;
+
+/** [chapter start in seconds, ad name]; an ad runs until the next chapter starts. */
+const ADS: [number, string][] = [
+  [0, "Alcoholla"],
+  [69, "Up 'n' Atom"],
+  [93, "Vinewood Health"],
+  [152, "San Andreas Water & Power"],
+  [190, "Righteous Slaughter 7"],
+  [220, "Appropriate Associates"],
+  [276, "Rehab Island"],
+  [325, "Fly US"],
+  [346, "Sue Murry For Governor"],
+  [391, "DigiFarm"],
+  [440, "Whiz Wireless"],
+  [482, "Pride Not Prejudice"],
+  [531, "Proposition 208"],
+  [564, "Serious Cougar"],
+  [594, "Epsilon Program"],
+  [621, "Toeshoes"],
+  [647, "Hitting Kids Works Wonders"],
+  [690, "San Andreas Tourism Board"],
+  [743, "LS Benders"],
+  [794, "Jay's Bail Bonds"],
+  [836, "Ammunation Apocalypse Kit"],
+  [908, "Bravado"],
+  [971, "Proposition 14"],
+  [1008, "Crevis"],
+  [1050, "Ovine Human Resources Academy"],
+  [1099, "13 Steps To Heaven"],
+  [1159, "Jock Cranley For Governor"],
+  [1217, "Pisswasser"],
+  [1302, "Fly US"],
+  [1319, "P.I.C Prison Industrial Complex"],
+  [1358, "Shark Credit Cards"],
+  [1405, "Life Invader Tablet"],
+  [1439, "FLEECA"],
+  [1482, "Proposition 208"],
+  [1508, "Cuckold Therapy"],
+  [1570, "Unlock The Power"],
+  [1630, "San Andreas State Lottery"],
+  [1657, "Righteous Slaughter 7"],
+  [1714, "YouTool"],
+  [1770, "Chains of Intimacy"],
+  [1806, "Preservex"],
+  [1848, "Toilet Cleaner"],
+  [1879, "Rectify Holistic"],
+  [1927, "Hammerstein & Faust Employment Law"],
+  [1972, "Darwinian Yoga"],
+  [2013, "13 Steps To Heaven"],
+  [2037, "Pride Not Prejudice"],
+  [2097, "Lorenzo O'houlihan Dream Maker"],
+  [2162, "M.M.A"],
+  [2203, "Windsor Real Estate"],
+  [2247, "Pontius Advanced Hand Sanitizer"],
+  [2300, "Flow Water"],
+  [2352, "Donate Your Car"],
+  [2394, "FLEECA"],
+  [2440, "Egochaser Energy Bar"],
+  [2492, "Proposition 43"],
+  [2527, "Night Lights"],
+  [2580, "Menopause Adventures"],
+  [2651, "Gastro Band Surgery"],
+  [2711, "Hitting Kids Works Wonders"],
+  [2736, "San Andreas Flight School"],
+  [2792, "LS Benders"],
+  [2851, "Floyd's Scrap Metal Emporium"],
+  [2904, "Fly US"],
+  [2926, "Stop Paying Your Mortgage"],
+  [2970, "Bravado"],
+  [3004, "Implant Outsource"],
+  [3042, "Los Santos Chamber of Commerce"],
+  [3102, "Larry's Used RV Sales"],
+  [3155, "13 Steps To Heaven"],
+  [3184, "Grand Senora Desert Tourism Board"],
+  [3223, "Blaine County Savings Bank"],
+  [3257, "P.I.C Prison Industrial Complex"],
+  [3325, "Unlock The Power"],
+  [3372, "Smoked Dreams"],
+  [3435, "Epsilon Program"],
+  [3464, "Buddy's Trucking"],
+  [3515, "Jock Cranley For Governor"],
+  [3562, "Queensbury Boxing"],
+  [3611, "Crevis"],
+  [3651, "DigiFarm Spin-offs"],
+  [3708, "Righteous Slaughter 7"],
+  [3759, "Economic Recovery Group"],
+  [3794, "Lombank"],
+  [3858, "Proposition 45"],
+  [3909, "Chains of Intimacy"],
+  [3958, "Race To Pluto"],
+  [3988, "Ammunation Apocalypse Kit"],
+  [4070, "San Andreas State Lottery"],
+  [4094, "Grain Of Truth Food Stores"],
+  [4158, "Electrotoke E-Pipe"],
+  [4208, "13 Steps To Heaven"],
+  [4236, "Windsor Real Estate"],
+  [4297, "San Andreas Labotomy"],
+  [4337, "Don's Country Store"],
+  [4382, "Cumulonimbus Computing"],
+];
+
+/** One thing on air: a whole song, or one ad cut out of the commercials video. */
+export interface Item {
+  videoId: string;
+  title: string;
+  /** Seconds into the video where this item begins. */
+  start: number;
+  /** Seconds. */
+  duration: number;
+  ad: boolean;
+}
+
+const SONGS: Item[] = TRACKS.map((t) => ({ videoId: t.id, title: t.title, start: 0, duration: t.duration, ad: false }));
+const AD_ITEMS: Item[] = ADS.map(([start, title], i) => ({
+  videoId: COMMERCIALS_VIDEO,
+  title,
+  start,
+  duration: (i + 1 < ADS.length ? ADS[i + 1][0] : COMMERCIALS_END) - start,
+  ad: true,
+}));
+
+const SONGS_PER_BLOCK = [3, 5] as const;
+const ADS_PER_BREAK = [3, 6] as const;
+/** Two shuffled passes of the songs share one shuffled pass of every ad, which keeps breaks within 3-6 ads. */
+const SONG_PASSES = 2;
+const sum = (items: Item[]) => items.reduce((s, it) => s + it.duration, 0);
+/** Every program contains the same items, so its length is fixed and any moment maps straight to one. */
+const PROGRAM_LENGTH = SONG_PASSES * sum(SONGS) + sum(AD_ITEMS);
+
 /** The broadcast "went on air" here; changing it reshuffles everyone's schedule. */
 const ON_AIR = Date.UTC(2024, 0, 1);
-const CYCLE = TRACKS.reduce((sum, t) => sum + t.duration, 0);
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -79,51 +212,84 @@ function mulberry32(seed: number) {
   };
 }
 
-let cachedCycle = -1;
-let cachedOrder: number[] = [];
-
-/** The play order for one full pass of the playlist; a fresh shuffle each pass. */
-function orderFor(cycle: number): number[] {
-  if (cycle === cachedCycle) return cachedOrder;
-  const rand = mulberry32(cycle * 2654435761 + 0x5eed);
-  const order = TRACKS.map((_, i) => i);
-  for (let i = order.length - 1; i > 0; i--) {
+function shuffled<T>(items: T[], rand: () => number): T[] {
+  const out = items.slice();
+  for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
-    const tmp = order[i];
-    order[i] = order[j];
-    order[j] = tmp;
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
   }
-  cachedCycle = cycle;
-  cachedOrder = order;
-  return order;
+  return out;
+}
+
+/** Splits `total` into `n` random sizes, each within [min, max]. Needs n*min <= total <= n*max. */
+function split(total: number, n: number, [min, max]: readonly [number, number], rand: () => number): number[] {
+  const sizes = new Array<number>(n).fill(min);
+  let rem = total - n * min;
+  while (rem > 0) {
+    const i = Math.floor(rand() * n);
+    if (sizes[i] < max) {
+      sizes[i] += 1;
+      rem -= 1;
+    }
+  }
+  return sizes;
+}
+
+let cachedProgram = -1;
+let cachedItems: Item[] = [];
+
+/** One full program: song blocks and ad breaks alternating, freshly shuffled each time round. */
+function programFor(index: number): Item[] {
+  if (index === cachedProgram) return cachedItems;
+  const rand = mulberry32(index * 2654435761 + 0x5eed);
+  const songs: Item[] = [];
+  for (let pass = 0; pass < SONG_PASSES; pass++) songs.push(...shuffled(SONGS, rand));
+  const ads = shuffled(AD_ITEMS, rand);
+  const fewest = Math.max(Math.ceil(songs.length / SONGS_PER_BLOCK[1]), Math.ceil(ads.length / ADS_PER_BREAK[1]));
+  const most = Math.min(Math.floor(songs.length / SONGS_PER_BLOCK[0]), Math.floor(ads.length / ADS_PER_BREAK[0]));
+  const breaks = fewest + Math.floor(rand() * (most - fewest + 1));
+  const blockSizes = split(songs.length, breaks, SONGS_PER_BLOCK, rand);
+  const breakSizes = split(ads.length, breaks, ADS_PER_BREAK, rand);
+  const items: Item[] = [];
+  let s = 0;
+  let a = 0;
+  for (let b = 0; b < breaks; b++) {
+    for (let k = 0; k < blockSizes[b]; k++) items.push(songs[s++]);
+    for (let k = 0; k < breakSizes[b]; k++) items.push(ads[a++]);
+  }
+  cachedProgram = index;
+  cachedItems = items;
+  return items;
 }
 
 export interface Slot {
-  track: number;
-  /** Seconds into the track. */
+  item: Item;
+  /** Seconds into the item. */
   offset: number;
-  /** Epoch ms at which this track started on air. */
+  /** Epoch ms at which this item started on air. */
   startMs: number;
 }
 
 /** What is on air at `nowMs`. */
 export function slotAt(nowMs: number): Slot {
   const t = (nowMs - ON_AIR) / 1000;
-  const cycle = Math.floor(t / CYCLE);
-  let rem = t - cycle * CYCLE;
-  const order = orderFor(cycle);
-  for (let i = 0; i < order.length; i++) {
-    const d = TRACKS[order[i]].duration;
-    if (rem < d) return { track: order[i], offset: rem, startMs: nowMs - rem * 1000 };
+  const index = Math.floor(t / PROGRAM_LENGTH);
+  let rem = t - index * PROGRAM_LENGTH;
+  const items = programFor(index);
+  for (let i = 0; i < items.length; i++) {
+    const d = items[i].duration;
+    if (rem < d) return { item: items[i], offset: rem, startMs: nowMs - rem * 1000 };
     rem -= d;
   }
-  const last = order[order.length - 1];
-  return { track: last, offset: TRACKS[last].duration, startMs: nowMs - TRACKS[last].duration * 1000 };
+  const last = items[items.length - 1];
+  return { item: last, offset: last.duration, startMs: nowMs - last.duration * 1000 };
 }
 
 /** The slot that follows the one starting at `startMs`. */
 export function nextSlot(slot: Slot): Slot {
-  const boundary = slot.startMs + TRACKS[slot.track].duration * 1000 + 1;
+  const boundary = slot.startMs + slot.item.duration * 1000 + 1;
   const next = slotAt(boundary);
   return { ...next, offset: 0 };
 }

@@ -26,7 +26,11 @@ export default function PixelDesktop({ id = "pixel-desktop" }: { id?: string }) 
     if (!section || !canvas) return;
     const desk = createDesktop(canvas, {
       open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
-      go: (path) => router.push(path),
+      go: (path) => {
+        const target = path.startsWith("#") ? document.getElementById(path.slice(1)) : null;
+        if (!target) return router.push(path);
+        target.scrollIntoView({ behavior: reduceMotion.matches ? "auto" : "smooth", block: "start" });
+      },
     });
     if (!desk) return;
 
@@ -198,8 +202,8 @@ export default function PixelDesktop({ id = "pixel-desktop" }: { id?: string }) 
         aria-hidden="true"
       />
       <nav className="sr-only" aria-label="Desktop shortcuts">
-        <a href="/projects/media">Media</a>
-        <a href="/projects/radio">GTA V Radio</a>
+        <a href="#media">Media</a>
+        <a href="#gta-radio">GTA V Radio</a>
         <a href={GITHUB_URL}>GitHub</a>
         <a href={LINKEDIN_URL}>LinkedIn</a>
       </nav>

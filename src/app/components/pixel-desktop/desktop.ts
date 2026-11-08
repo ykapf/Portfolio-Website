@@ -91,8 +91,8 @@ export function createDesktop(canvas: HTMLCanvasElement, host: DesktopHost) {
   const LAUNCHERS: Launcher[] = [
     { sprite: ICON.folder, label: "PROJECTS", act: () => spawn("projects") },
     { sprite: ICON.globe, label: "INTERNET", act: () => spawn("browser") },
-    { sprite: ICON.radio, label: "GTA RADIO", act: () => host.go("/projects/radio") },
-    { sprite: ICON.media, label: "MEDIA", act: () => host.go("/projects/media") },
+    { sprite: ICON.radio, label: "GTA RADIO", act: () => host.go("#gta-radio") },
+    { sprite: ICON.media, label: "MEDIA", act: () => host.go("#media") },
     { sprite: ICON.terminal, label: "GITHUB", act: () => host.open(GITHUB_URL) },
     { sprite: ICON.briefcase, label: "LINKEDIN", act: () => host.open(LINKEDIN_URL) },
     { sprite: ICON.bin, label: "BIN", act: () => spawn("bin") },

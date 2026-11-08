@@ -22,8 +22,8 @@ const FAV_LABEL = "FAVOURITES:";
 const RESULTS: [string, string, string][] = [
   ["YKAPF - GITHUB", "GITHUB.COM/YKAPF", GITHUB_URL],
   ["YUSUF DENIZ K - LINKEDIN", "LINKEDIN.COM/IN/YUSUF-DENIZ-K", LINKEDIN_URL],
-  ["GTA V RADIO - LISTEN ONLINE", "YKAPF.COM/PROJECTS/RADIO", "/projects/radio"],
-  ["MEDIA - YOUTUBE WITHOUT ADS", "YKAPF.COM/PROJECTS/MEDIA", "/projects/media"],
+  ["GTA V RADIO - LISTEN ONLINE", "YKAPF.COM/#GTA-RADIO", "#gta-radio"],
+  ["MEDIA - YOUTUBE WITHOUT ADS", "YKAPF.COM/#MEDIA", "#media"],
 ];
 
 const LOGO_COLOURS = [C.blue, C.red, C.gold, C.blue, C.green, C.red, C.blue];
@@ -208,7 +208,7 @@ function homeButtons(M: Rect): Btn[] {
       y: L.resultsY + i * 16,
       w: textWidth(RESULTS[i][0]),
       h: 14,
-      act: (ctx) => (target.charAt(0) === "/" ? ctx.go(target) : ctx.open(target)),
+      act: (ctx) => (target.charAt(0) === "#" ? ctx.go(target) : ctx.open(target)),
     });
   }
   out.push({ x: M.x + 2, y: L.tickerY, w: M.w - 4, h: TICKER_H, act: (_, w) => nav(w, NEWS) });

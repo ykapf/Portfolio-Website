@@ -1,9 +1,13 @@
 import Footer from "./components/Footer";
 import IntroLoader from "./components/IntroLoader";
+import KaplanShowcase from "./components/kaplan/KaplanShowcase";
+import MediaShowcase from "./components/media/MediaShowcase";
 import PixelDesktop from "./components/pixel-desktop/PixelDesktop";
 import PixelHero from "./components/PixelHero";
 import FloatingRadio, { type PixelSection } from "./components/radio/FloatingRadio";
+import RadioShowcase from "./components/radio/RadioShowcase";
 import SiteFooter from "./components/SiteFooter";
+import SmoothHashLinks from "./components/SmoothHashLinks";
 
 const PIXEL_SECTIONS: PixelSection[] = [
   { id: "pixel-hero", skin: "neon" },
@@ -13,14 +17,19 @@ const PIXEL_SECTIONS: PixelSection[] = [
 export default function Home() {
   const links = [
     {
-      href: "/projects/media",
+      href: "#media",
       title: "Media",
       description: "Watch Youtube videos without ads.",
     },
     {
-      href: "/projects/radio",
+      href: "#gta-radio",
       title: "GTA V Radio",
       description: "Listen to GTA V radio stations online.",
+    },
+    {
+      href: "#kaplan-construction",
+      title: "Kaplan Construction",
+      description: "Website for a London construction company.",
     },
   ];
 
@@ -28,6 +37,7 @@ export default function Home() {
     <>
       {/* Full-screen intro — pixel remake of outrun scene */}
       <IntroLoader />
+      <SmoothHashLinks />
       <PixelHero />
       <FloatingRadio sections={PIXEL_SECTIONS} />
 
@@ -74,6 +84,9 @@ export default function Home() {
         </div>
       </div>
       <PixelDesktop id="pixel-desktop" />
+      <RadioShowcase id="gta-radio" />
+      <MediaShowcase id="media" />
+      <KaplanShowcase id="kaplan-construction" />
       <SiteFooter />
     </>
   );

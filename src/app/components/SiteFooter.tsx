@@ -9,8 +9,8 @@ const SITEMAP: { heading: string; links: { label: string; href: string; external
   {
     heading: "Projects",
     links: [
-      { label: "Media", href: "/projects/media" },
-      { label: "GTA V Radio", href: "/projects/radio" },
+      { label: "Media", href: "/#media" },
+      { label: "GTA V Radio", href: "/#gta-radio" },
     ],
   },
   {
@@ -26,8 +26,8 @@ const linkClass = "custom-cursor-clickable text-[#f5f0e6]/70 transition-colors d
 
 export default function SiteFooter() {
   return (
-    <footer className="relative z-10 w-full bg-black text-[#f5f0e6]">
-      <div className="border-t border-[#f5f0e6]/20 px-6 pt-16 md:px-12 lg:px-24">
+    <footer className="relative z-10 w-full bg-black pt-32 text-[#f5f0e6] md:pt-40">
+      <div data-radio-stop className="border-t border-[#f5f0e6]/20 px-6 pt-16 md:px-12 lg:px-24">
         <div className="grid grid-cols-2 gap-x-8 gap-y-12 md:grid-cols-4">
           <div className="col-span-2">
             <p className="headlineFont text-6xl leading-none md:text-7xl">YKAPF</p>

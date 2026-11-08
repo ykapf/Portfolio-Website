@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { STATION, Slot, TRACKS, nextSlot, radioNow, slotAt, syncRadioClock } from "./nonStopPop";
+import { Item, STATION, Slot, nextSlot, radioNow, slotAt, syncRadioClock } from "./nonStopPop";
 import {
   BOX,
   EQ_BARS,
@@ -19,18 +19,24 @@ import {
   type RadioSkin,
 } from "./pixelRadio";
 
+import { announceExpired, announceStation, onStationRequest } from "./radioBus";
+import { DEFAULT_STATION_ID, type Station, stationById } from "./stations";
+import { loadYouTubeApi } from "./youtubeApi";
+
 export interface PixelSection {
   id: string;
   skin: RadioSkin;
 }
-import { loadYouTubeApi } from "./youtubeApi";
 
 const CREAM = "#f5f0e6";
 const DRIFT_LIMIT_S = 2.5;
+const BOUNDARY_CHECK_MS = 1000;
+const BOUNDARY_GRACE_S = 0.75;
 const DRIFT_CHECK_MS = 10_000;
 const PIXEL_FPS = 15;
 const MAX_SKIPS = 5;
 const STATION_LABEL = STATION.name.toUpperCase();
+const AD_BREAK_LABEL = "AD BREAK";
 const DEFAULT_VOLUME = 50;
 const VOLUME_STEP = 5;
 const VOLUME_CLOSE_MS = 1200;
@@ -41,6 +47,9 @@ const SMOOTH_TRACK_W = 4;
 const FINE_POINTER_QUERY = "(pointer: fine)";
 
 /** CSS px per native radio pixel; shared by both skins so everything lines up. */
+/** Gap kept between the radio's bottom edge and the footer's top border once it parks. */
+const RADIO_STOP_GAP = 24;
+
 function pixelSizeFor(width: number) {
   return width >= 1024 ? 3 : 2;
 }
@@ -53,9 +62,23 @@ const box = (b: { x: number; y: number; w: number; h: number }, p: number) => ({
 });
 
 interface Current {
-  track: number;
+  item: Item;
   startMs: number;
 }
+
+/** The pixel font has no accents or double quotes. */
+const pixelSafe = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/"/g, "'");
+
+/** Marquee title and sub-line for whatever is on air. */
+function readout(st: Station, item: Item | null) {
+  if (st.kind === "pop" && item?.ad) return { title: item.title, sub: `Ad break · ${STATION.name}` };
+  if (st.kind === "pop") return { title: item ? item.title : "", sub: `${STATION.name} ${STATION.frequency}` };
+  if (st.kind === "off") return { title: "Radio off", sub: "Pick a station" };
+  return { title: st.name, sub: st.host };
+}
+
+/** Long mixes have no published schedule, so everyone joins at the same point of a clock-derived loop. */
+const loopOffset = (duration: number) => (duration > 0 ? (radioNow() / 1000) % duration : 0);
 
 /**
  * Sticky "now playing" radio locked to the shared Non-Stop-Pop schedule. Over a
@@ -65,7 +88,7 @@ interface Current {
 export default function FloatingRadio({ sections }: { sections: PixelSection[] }) {
   const [mounted, setMounted] = useState(false);
   const [p, setP] = useState(3);
-  const [track, setTrack] = useState<number | null>(null);
+  const [item, setItem] = useState<Item | null>(null);
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [muteHover, setMuteHover] = useState(false);
@@ -74,6 +97,14 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
   const [volOpen, setVolOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [skin, setSkin] = useState<RadioSkin>("neon");
+  const [stationId, setStationId] = useState(DEFAULT_STATION_ID);
+  const station = stationById(stationId);
+  const stationRef = useRef<Station>(station);
+  /** Set when a long mix is loaded; the first PLAYING event seeks it onto the shared loop. */
+  const pendingLoopSync = useRef(false);
+  /** What to fall back to when a picked station's stream turns out to be dead. */
+  const prevStationRef = useRef<string>(station.id);
+  const iconsRef = useRef(new Map<string, HTMLCanvasElement | null>());
 
   const hostRef = useRef<HTMLDivElement>(null);
   const volRef = useRef<HTMLDivElement>(null);
@@ -169,11 +200,13 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
   };
 
   const play = useCallback((slot: Slot) => {
-    currentRef.current = { track: slot.track, startMs: slot.startMs };
-    setTrack(slot.track);
+    if (stationRef.current.kind !== "pop") return;
+    currentRef.current = { item: slot.item, startMs: slot.startMs };
+    setItem(slot.item);
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
-    player.loadVideoById({ videoId: TRACKS[slot.track].id, startSeconds: Math.max(0, slot.offset) });
+    const { videoId, start, duration, ad } = slot.item;
+    player.loadVideoById({ videoId, startSeconds: start + Math.max(0, slot.offset), endSeconds: ad ? start + duration : undefined });
     if (live.current.muted) player.mute();
   }, []);
 
@@ -181,14 +214,13 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
   const checkDrift = useCallback(() => {
     const player = playerRef.current;
     const cur = currentRef.current;
-    if (!player || !readyRef.current || !cur) return;
+    if (!player || !readyRef.current || !cur || stationRef.current.kind !== "pop") return;
     const expected = (radioNow() - cur.startMs) / 1000;
-    const duration = TRACKS[cur.track].duration;
-    if (expected >= duration) {
+    if (expected >= cur.item.duration) {
       play(slotAt(radioNow()));
       return;
     }
-    const actual = player.getCurrentTime?.() ?? 0;
+    const actual = (player.getCurrentTime?.() ?? 0) - cur.item.start;
     if (Math.abs(actual - expected) > DRIFT_LIMIT_S) player.seekTo(Math.max(0, expected), true);
   }, [play]);
 
@@ -197,18 +229,19 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     const host = document.createElement("div");
     hostRef.current?.appendChild(host);
     const initial = slotAt(Date.now());
-    currentRef.current = { track: initial.track, startMs: initial.startMs };
-    setTrack(initial.track);
+    currentRef.current = { item: initial.item, startMs: initial.startMs };
+    setItem(initial.item);
 
     Promise.all([loadYouTubeApi(), syncRadioClock()]).then(([YT]) => {
       if (cancelled) return;
       const slot = slotAt(radioNow());
-      currentRef.current = { track: slot.track, startMs: slot.startMs };
-      setTrack(slot.track);
+      currentRef.current = { item: slot.item, startMs: slot.startMs };
+      setItem(slot.item);
+      const first = slot.item;
       playerRef.current = new YT.Player(host, {
         width: 1,
         height: 1,
-        videoId: TRACKS[slot.track].id,
+        videoId: first.videoId,
         playerVars: {
           autoplay: 1,
           mute: 1,
@@ -216,7 +249,8 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
           controls: 0,
           disablekb: 1,
           rel: 0,
-          start: Math.floor(slot.offset),
+          start: Math.floor(first.start + slot.offset),
+          ...(first.ad ? { end: first.start + first.duration } : {}),
         },
         events: {
           onReady: (e: any) => {
@@ -226,29 +260,46 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
               e.target.unMute();
               applyVolume();
             }
-            e.target.playVideo();
+            if (stationRef.current.kind !== "pop") tuneRef.current(stationRef.current.id, false);
+            else e.target.playVideo();
           },
           onStateChange: (e: any) => {
+            const kind = stationRef.current.kind;
             if (e.data === YT.PlayerState.PLAYING) {
               skipsRef.current = 0;
               setPlaying(true);
-              checkDrift();
-            } else if (e.data === YT.PlayerState.ENDED) {
+              if (kind === "pop") checkDrift();
+              else if (kind === "video" && pendingLoopSync.current) {
+                pendingLoopSync.current = false;
+                e.target.seekTo(loopOffset(e.target.getDuration?.() ?? 0), true);
+              }
+            } else if (e.data === YT.PlayerState.ENDED && kind === "video") {
+              e.target.seekTo(0, true);
+              e.target.playVideo();
+            } else if (e.data === YT.PlayerState.ENDED && kind === "pop") {
               setPlaying(false);
               const cur = currentRef.current;
               const now = slotAt(radioNow());
               // Listed durations are rounded, so a track can end just before its slot does.
-              const sameSlot = cur && now.track === cur.track && Math.abs(now.startMs - cur.startMs) < 5000;
+              const sameSlot = cur && now.item === cur.item && Math.abs(now.startMs - cur.startMs) < 5000;
               play(sameSlot ? nextSlot(now) : now);
             } else if (e.data === YT.PlayerState.PAUSED) {
               setPlaying(false);
             }
           },
           onError: () => {
+            const failed = stationRef.current;
+            if (failed.kind === "video") {
+              pendingLoopSync.current = false;
+              const back = prevStationRef.current === failed.id ? DEFAULT_STATION_ID : prevStationRef.current;
+              tuneRef.current(back, false, false);
+              announceExpired(failed.id);
+              return;
+            }
             const cur = currentRef.current;
-            if (!cur || skipsRef.current >= MAX_SKIPS) return;
+            if (failed.kind !== "pop" || !cur || skipsRef.current >= MAX_SKIPS) return;
             skipsRef.current += 1;
-            const next = nextSlot({ track: cur.track, startMs: cur.startMs, offset: 0 });
+            const next = nextSlot({ item: cur.item, startMs: cur.startMs, offset: 0 });
             play({ ...next, offset: 0, startMs: radioNow() });
           },
         },
@@ -258,6 +309,12 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     const drift = window.setInterval(() => {
       if (!document.hidden) checkDrift();
     }, DRIFT_CHECK_MS);
+    // Ads are cut out of one long video with `endSeconds`, which doesn't always fire ENDED on time.
+    const boundary = window.setInterval(() => {
+      const cur = currentRef.current;
+      if (!cur || stationRef.current.kind !== "pop") return;
+      if ((radioNow() - cur.startMs) / 1000 >= cur.item.duration + BOUNDARY_GRACE_S) play(slotAt(radioNow()));
+    }, BOUNDARY_CHECK_MS);
     const onVisible = () => {
       if (!document.hidden) checkDrift();
     };
@@ -266,6 +323,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     return () => {
       cancelled = true;
       window.clearInterval(drift);
+      window.clearInterval(boundary);
       document.removeEventListener("visibilitychange", onVisible);
       playerRef.current?.destroy?.();
       playerRef.current = null;
@@ -275,36 +333,97 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
   }, [checkDrift, play, applyVolume]);
 
   useEffect(() => {
+    const url = station.icon;
+    const cache = iconsRef.current;
+    if (cache.has(url)) {
+      iconRef.current = cache.get(url) ?? null;
+      return;
+    }
+    iconRef.current = null;
+    let cancelled = false;
     const img = new Image();
     img.onload = () => {
+      let icon: HTMLCanvasElement | null = null;
       try {
-        iconRef.current = pixelateIcon(img);
+        icon = pixelateIcon(img);
       } catch {
-        iconRef.current = null;
+        icon = null;
       }
+      cache.set(url, icon);
+      if (!cancelled && stationRef.current.icon === url) iconRef.current = icon;
     };
-    img.src = STATION.icon;
-  }, []);
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [station.icon]);
+
+  const unmute = useCallback(() => {
+    setMuted(false);
+    live.current.muted = false;
+    if (live.current.finePointer) {
+      window.clearTimeout(volCloseTimer.current);
+      setVolOpen(true);
+    }
+    const player = playerRef.current;
+    if (!player || !readyRef.current) return;
+    player.unMute();
+    applyVolume();
+  }, [applyVolume]);
+
+  /** Switches what's on air. Picking a station is an explicit "I want to hear this", so it can unmute too. */
+  const tune = useCallback(
+    (id: string, withSound: boolean, remember = true) => {
+      const st = stationById(id);
+      if (remember && st.id !== stationRef.current.id) prevStationRef.current = stationRef.current.id;
+      stationRef.current = st;
+      setStationId(st.id);
+      announceStation(st.id);
+      if (withSound && st.kind !== "off") unmute();
+      const player = playerRef.current;
+      const ready = player && readyRef.current;
+      if (st.kind === "pop") {
+        play(slotAt(radioNow()));
+        if (ready) player.playVideo();
+      } else if (st.kind === "video") {
+        currentRef.current = null;
+        pendingLoopSync.current = true;
+        if (ready) {
+          player.loadVideoById({ videoId: st.videoId, startSeconds: 0 });
+          if (live.current.muted) player.mute();
+        }
+      } else {
+        currentRef.current = null;
+        pendingLoopSync.current = false;
+        setPlaying(false);
+        if (ready) player.stopVideo();
+      }
+    },
+    [play, unmute],
+  );
+  const tuneRef = useRef(tune);
+  tuneRef.current = tune;
+
+  useEffect(() => onStationRequest((id) => tuneRef.current(id, true)), []);
 
   const toggleMute = () => {
     const player = playerRef.current;
     if (muted) {
-      setMuted(false);
-      live.current.muted = false;
-      if (finePointer) {
-        window.clearTimeout(volCloseTimer.current);
-        setVolOpen(true);
+      if (stationRef.current.kind === "off") {
+        tune(DEFAULT_STATION_ID, true);
+        return;
       }
-      if (player && readyRef.current) {
-        player.unMute();
-        applyVolume();
+      unmute();
+      if (player && readyRef.current && stationRef.current.kind === "pop") {
         if (player.getPlayerState() !== window.YT?.PlayerState?.PLAYING) {
           const cur = currentRef.current;
-          if (cur) player.seekTo(Math.max(0, (radioNow() - cur.startMs) / 1000), true);
+          if (cur) player.seekTo(cur.item.start + Math.max(0, (radioNow() - cur.startMs) / 1000), true);
           player.playVideo();
         } else {
           checkDrift();
         }
+      } else if (player && readyRef.current) {
+        player.playVideo();
       }
     } else {
       setMuted(true);
@@ -322,6 +441,14 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     const frame = (now: number) => {
       const { p: px, muted: m, playing: pl, muteHover: mh } = live.current;
       const widget = widgetRef.current;
+      if (widget) {
+        const stop = document.querySelector("[data-radio-stop]");
+        const base = parseFloat(getComputedStyle(widget).bottom) || 0;
+        const stopTop = stop ? stop.getBoundingClientRect().top : Infinity;
+        const lift = Math.max(0, Math.round(window.innerHeight - base - (stopTop - RADIO_STOP_GAP)));
+        const transform = lift ? `translateY(${-lift}px)` : "";
+        if (widget.style.transform !== transform) widget.style.transform = transform;
+      }
       const els = sections.map((s) => document.getElementById(s.id));
       const height = RADIO_H * px;
       const [a, b, hit] = widget ? pixelSpan(widget, height, els, px) : [0, 0, -1];
@@ -349,9 +476,15 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
       }
 
       const cur = currentRef.current;
+      const st = stationRef.current;
       const t = now / 1000;
       const audible = pl && !m;
-      const progress = cur ? (radioNow() - cur.startMs) / 1000 / TRACKS[cur.track].duration : 0;
+      let progress = 0;
+      if (st.kind === "pop" && cur) progress = (radioNow() - cur.startMs) / 1000 / cur.item.duration;
+      else if (st.kind === "video" && readyRef.current) {
+        const dur = playerRef.current?.getDuration?.() ?? 0;
+        progress = dur > 0 ? (playerRef.current?.getCurrentTime?.() ?? 0) / dur : 0;
+      }
 
       if (smoothShown) {
         if (progressRef.current) progressRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, progress))})`;
@@ -371,10 +504,11 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
       const ctx = canvasRef.current?.getContext("2d");
       if (ctx && pixelShown && now - lastPixel >= 1000 / PIXEL_FPS) {
         lastPixel = now;
+        const r = readout(st, cur ? cur.item : null);
         drawPixelRadio(ctx, {
           t,
-          title: cur ? TRACKS[cur.track].title : "",
-          station: STATION_LABEL,
+          title: pixelSafe(r.title),
+          station: pixelSafe(st.kind === "pop" ? (cur?.item.ad ? AD_BREAK_LABEL : STATION_LABEL) : r.sub),
           progress,
           muted: m,
           live: audible,
@@ -388,7 +522,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     return () => cancelAnimationFrame(raf);
   }, [mounted, sections]);
 
-  const title = track === null ? "" : TRACKS[track].title;
+  const { title, sub } = readout(station, item);
   const W = RADIO_W * p;
   const H = RADIO_H * p;
 
@@ -398,7 +532,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
       className="intro-ui fixed bottom-4 right-4 z-[60] select-none md:bottom-6 md:right-6"
       style={{ width: W, height: H }}
       role="region"
-      aria-label={`Now playing on ${STATION.name}: ${title}`}
+      aria-label={station.kind === "off" ? "Radio off" : `Now playing: ${title}, ${sub}`}
       onMouseEnter={() => window.clearTimeout(volCloseTimer.current)}
       onMouseLeave={() => {
         if (!dragging) scheduleVolumeClose();
@@ -492,7 +626,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
         aria-hidden="true"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={STATION.icon} alt="" className="absolute object-contain" style={box(BOX.icon, p)} />
+        <img src={station.icon} alt="" className="absolute object-contain" style={box(BOX.icon, p)} />
         <div
           className="absolute flex items-center whitespace-nowrap font-medium uppercase leading-none tracking-[0.2em] text-[#f5f0e6]/60"
           style={{ ...box(BOX.label, p), fontSize: 3.4 * p }}
@@ -520,7 +654,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
           className="absolute flex items-center whitespace-nowrap uppercase leading-none tracking-[0.12em] text-[#f5f0e6]/70"
           style={{ ...box(BOX.station, p), fontSize: 3.4 * p }}
         >
-          {STATION.name} {STATION.frequency}
+          {sub}
         </div>
         <div className="absolute bg-[#f5f0e6]/20" style={box(BOX.progress, p)}>
           <div ref={progressRef} className="h-full w-full origin-left bg-[#f5f0e6]" style={{ transform: "scaleX(0)" }} />

@@ -427,8 +427,8 @@ export const DEFS: Record<Kind, PopupDef> = {
       g.text(win.s.soon && t - win.s.soon < 2 ? "WORKING ON IT..." : "3 OBJECT(S)", 4, bh - 8, C.dark);
     },
     buttons: () => [
-      { x: 4, y: 5, w: 36, h: 28, act: (ctx) => ctx.go("/projects/media") },
-      { x: 44, y: 5, w: 36, h: 28, act: (ctx) => ctx.go("/projects/radio") },
+      { x: 4, y: 5, w: 36, h: 28, act: (ctx) => ctx.go("#media") },
+      { x: 44, y: 5, w: 36, h: 28, act: (ctx) => ctx.go("#gta-radio") },
       { x: 84, y: 5, w: 36, h: 28, act: (ctx, w) => (w.s.soon = ctx.t) },
     ],
   },
