@@ -26,11 +26,6 @@ export default function Home() {
       title: "GTA V Radio",
       description: "Listen to GTA V radio stations online.",
     },
-    {
-      href: "#kaplan-construction",
-      title: "Kaplan Construction",
-      description: "Website for a London construction company.",
-    },
   ];
 
   return (
