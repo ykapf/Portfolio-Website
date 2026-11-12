@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+// Profile links shown in the footer sitemap.
 const GITHUB_URL = "https://github.com/ykapf";
 const LINKEDIN_URL = "https://www.linkedin.com/in/yusuf-deniz-k-523a741b7/";
 
