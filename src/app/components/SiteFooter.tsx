@@ -32,7 +32,7 @@ export default function SiteFooter() {
           <div className="col-span-2">
             <p className="headlineFont text-6xl leading-none md:text-7xl">YKAPF</p>
             <p className="mt-4 max-w-[16rem] text-sm font-light uppercase tracking-[0.2em] text-[#f5f0e6]/50">
-              Yusuf Kaplan — London, England
+              Yusuf Kaplan - London, England
             </p>
           </div>
           {SITEMAP.map(({ heading, links }) => (
