@@ -16,7 +16,7 @@ import {
 import { STATIONS, stationById } from "./stations";
 
 const REPO_URL = "https://github.com/ykapf/GTAV-Radio";
-const LIVE_URL = "https://gtav-radio.vercel.app/";
+const LIVE_URL = "https://www.gtafm.com/";
 
 const REPO_SLUG = "ykapf/GTAV-Radio";
 const STATS_REFRESH_MS = 5 * 60 * 1000;
