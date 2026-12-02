@@ -1,8 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { currentStationId, onStationChange, onStationExpired, requestStation } from "./radioBus";
-import { STATIONS } from "./stations";
+import { type CSSProperties, useEffect, useState } from "react";
+import {
+  type NowPlaying,
+  currentAds,
+  currentNowPlaying,
+  currentStationId,
+  onAdsChange,
+  onNowPlaying,
+  onStationChange,
+  onStationExpired,
+  requestStation,
+  setAds,
+} from "./radioBus";
+import { STATIONS, stationById } from "./stations";
 
 const REPO_URL = "https://github.com/ykapf/GTAV-Radio";
 const LIVE_URL = "https://gtav-radio.vercel.app/";
@@ -67,6 +78,32 @@ function useRepoStats() {
   return stats;
 }
 
+/** Wheel size, and icons sized so neighbours sit close round the rim without crowding the centre. */
+const WHEEL_STYLE = {
+  "--wheel": "min(calc(100vw - 3rem), 560px)",
+  "--icon": `min(calc(var(--wheel) * 2.985 / (${STATIONS.length} + 2.985)), calc(var(--wheel) * 0.17))`,
+  width: "var(--wheel)",
+  height: "var(--wheel)",
+} as CSSProperties;
+
+/** Places each station round the wheel, starting at the bottom like the game's radio wheel. */
+function stationStyle(index: number): CSSProperties {
+  const angle = ((90 + (360 / STATIONS.length) * index) % 360) * (Math.PI / 180);
+  const cos = Math.cos(angle).toFixed(4);
+  const sin = Math.sin(angle).toFixed(4);
+  return {
+    left: `calc(50% + (var(--wheel) - var(--icon)) / 2 * ${cos})`,
+    top: `calc(50% + (var(--wheel) - var(--icon)) / 2 * ${sin})`,
+    width: "var(--icon)",
+    height: "var(--icon)",
+  };
+}
+
+const segmentClass = (active: boolean) =>
+  `custom-cursor-clickable h-8 px-3 text-[10px] uppercase tracking-[0.2em] transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-current ${
+    active ? "bg-[#f5f0e6] text-black" : "text-[#f5f0e6]/70 hover:bg-[#f5f0e6]/10 hover:text-[#f5f0e6]"
+  }`;
+
 const linkClass =
   "custom-cursor-clickable inline-flex items-center gap-2 border border-[#f5f0e6] px-5 py-3 uppercase tracking-[0.15em] text-[#f5f0e6] transition-colors duration-200 hover:bg-[#f5f0e6] hover:text-black focus-visible:bg-[#f5f0e6] focus-visible:text-black focus-visible:outline-none";
 
@@ -74,13 +111,21 @@ const linkClass =
 export default function RadioShowcase({ id = "gta-radio" }: { id?: string }) {
   const [onAir, setOnAir] = useState<string | null>(null);
   const [expired, setExpired] = useState<string[]>([]);
+  const [now, setNow] = useState<NowPlaying | null>(null);
+  const [adsOn, setAdsOn] = useState(true);
   const stats = useRepoStats();
 
   useEffect(() => {
     setOnAir(currentStationId());
+    setNow(currentNowPlaying());
+    setAdsOn(currentAds());
+    const offAds = onAdsChange(setAdsOn);
+    const offNow = onNowPlaying(setNow);
     const offChange = onStationChange(setOnAir);
     const offExpired = onStationExpired((id) => setExpired((list) => (list.includes(id) ? list : [...list, id])));
     return () => {
+      offAds();
+      offNow();
       offChange();
       offExpired();
     };
@@ -99,19 +144,8 @@ export default function RadioShowcase({ id = "gta-radio" }: { id?: string }) {
           <h2 id={`${id}-title`} className="headlineFont mt-4 text-6xl leading-[0.95] md:text-7xl">
             GTA V Radio
           </h2>
-          <div className="mt-8 max-w-[38rem] space-y-4 text-lg font-light leading-relaxed text-[#f5f0e6]/80">
-            <p>
-              A web app that recreates the radio wheel from GTA V, so you can listen to the game&apos;s stations in the browser. Every
-              station streams from YouTube, with the station details and what&apos;s playing on screen.
-            </p>
-            <p>
-              On the original site, stations loop and start at a random point so it feels like real radio instead of starting every song from
-              the top.
-            </p>
-            <p>
-              Try it here: pick a station below and the radio in the corner switches to it. Non-Stop-Pop stays synced, so everyone hears the same
-              song at the same moment.
-            </p>
+          <div className="mt-8 max-w-[38rem] text-lg font-light leading-relaxed text-[#f5f0e6]/80">
+            <p>GTA radio in your browser, synced so everyone hears the same song. Pick a station on the wheel.</p>
           </div>
           <ul className="mt-8 flex flex-wrap gap-2 text-xs uppercase tracking-[0.2em] text-[#f5f0e6]/60" aria-label="Built with">
             {["Next.js", "React", "TypeScript", "Tailwind CSS", "YouTube API"].map((t) => (
@@ -152,43 +186,71 @@ export default function RadioShowcase({ id = "gta-radio" }: { id?: string }) {
         </div>
 
         <div>
-          <div className="mb-6 flex items-baseline justify-between gap-4 border-b border-[#f5f0e6]/20 pb-4">
+          <div className="mb-6 flex items-center justify-between gap-4 border-b border-[#f5f0e6]/20 pb-4">
             <h3 className="text-xs uppercase tracking-[0.3em] text-[#f5f0e6]/50">Stations</h3>
-            <p className="text-xs uppercase tracking-[0.2em] text-[#f5f0e6]/40">{STATIONS.length - 1} stations</p>
+            <div role="group" aria-label="Ad breaks" className="flex shrink-0 items-center border border-[#f5f0e6]/25">
+              <span aria-hidden="true" className="px-3 text-[10px] uppercase tracking-[0.3em] text-[#f5f0e6]/50">
+                Ad breaks
+              </span>
+              <button type="button" aria-pressed={adsOn} onClick={() => setAds(true)} className={`border-l border-[#f5f0e6]/25 ${segmentClass(adsOn)}`}>
+                On
+              </button>
+              <button type="button" aria-pressed={!adsOn} onClick={() => setAds(false)} className={`border-l border-[#f5f0e6]/25 ${segmentClass(!adsOn)}`}>
+                Off
+              </button>
+            </div>
           </div>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {STATIONS.map((s) => {
-              const active = onAir === s.id;
-              const dead = expired.includes(s.id);
-              return (
-                <li key={s.id}>
+          <div className="flex justify-center">
+            <div className="relative" style={WHEEL_STYLE}>
+              {STATIONS.map((s, index) => {
+                const active = onAir === s.id;
+                const dead = expired.includes(s.id);
+                return (
                   <button
+                    key={s.id}
                     type="button"
                     onClick={() => pick(s.id)}
                     aria-pressed={active}
-                    className={`custom-cursor-clickable group flex h-[4.5rem] w-full items-center gap-3 overflow-hidden border px-3 py-2 text-left transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5f0e6] ${
-                      active ? "border-[#f5f0e6] bg-[#f5f0e6] text-black" : "border-[#f5f0e6]/25 hover:border-[#f5f0e6] hover:bg-[#f5f0e6]/10"
+                    aria-label={`${s.name}, ${s.host}${dead ? " (radio link expired)" : ""}`}
+                    title={s.name}
+                    className={`custom-cursor-clickable absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 p-0.5 transition-[border-color,opacity] duration-200 focus-visible:border-[#f5f0e6] focus-visible:opacity-100 focus-visible:outline-none motion-reduce:transition-none ${
+                      dead
+                        ? "border-[#ff4d4d] opacity-40 hover:opacity-70"
+                        : active
+                          ? "border-[#f5f0e6] opacity-100"
+                          : "border-transparent opacity-60 hover:border-[#f5f0e6]/60 hover:opacity-100"
                     }`}
+                    style={stationStyle(index)}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={s.icon} alt="" width={40} height={40} className="h-10 w-10 shrink-0 object-contain" loading="lazy" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium uppercase leading-tight">{s.name}</span>
-                      <span className={`block truncate text-xs font-light leading-tight ${active ? "text-black/70" : "text-[#f5f0e6]/60"}`}>{s.host}</span>
-                      <span
-                        role={dead ? "alert" : undefined}
-                        className={`mt-1 block h-3 truncate text-[9px] font-medium uppercase leading-3 tracking-[0.3em] ${
-                          dead ? "text-[#ff4d4d]" : ""
-                        }`}
-                      >
-                        {dead ? "Radio link expired" : active ? (s.kind === "off" ? "● Off" : "● On air") : ""}
-                      </span>
-                    </span>
+                    <img src={s.icon} alt="" className={`h-full w-full ${s.tile ? "rounded-full object-cover" : "object-contain"}`} loading="lazy" />
                   </button>
-                </li>
-              );
-            })}
-          </ul>
+                );
+              })}
+
+              <div className="pointer-events-none absolute left-1/2 top-1/2 flex w-[56%] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center">
+                {(() => {
+                  const st = stationById(onAir ?? "");
+                  const dead = onAir ? expired.includes(onAir) : false;
+                  return (
+                    <>
+                      <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5f0e6]/50 md:text-xs">{onAir ? now?.label ?? "Now playing" : "Tune in"}</p>
+                      <p className="headlineFont mt-2 line-clamp-3 text-xl leading-[0.95] md:mt-3 md:text-3xl">{onAir ? st.name : "Pick a station"}</p>
+                      <p className="mt-2 line-clamp-1 text-[10px] font-light uppercase tracking-[0.15em] text-[#f5f0e6]/70 md:text-xs">{onAir ? st.host : ""}</p>
+                      {now?.track && onAir && (
+                        <p className="mt-2 line-clamp-2 max-w-full text-xs font-medium uppercase tracking-[0.12em] md:mt-3 md:text-sm">{now.track}</p>
+                      )}
+                      {dead && (
+                        <p role="alert" className="mt-2 text-[9px] font-medium uppercase tracking-[0.3em] text-[#ff4d4d]">
+                          Radio link expired
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

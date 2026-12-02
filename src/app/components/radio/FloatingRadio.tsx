@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Item, STATION, Slot, nextSlot, radioNow, slotAt, syncRadioClock } from "./nonStopPop";
+import { AD_SETS, type Broadcast, type Item, type Slot, broadcastFor, nextSlot, radioNow, slotAt, syncRadioClock } from "./broadcast";
 import {
   BOX,
   EQ_BARS,
@@ -19,8 +19,9 @@ import {
   type RadioSkin,
 } from "./pixelRadio";
 
-import { announceExpired, announceStation, onStationRequest } from "./radioBus";
-import { DEFAULT_STATION_ID, type Station, stationById } from "./stations";
+import { announceNowPlaying, announceStation, currentAds, onAdsChange, onStationRequest } from "./radioBus";
+import { DEFAULT_STATION_ID, type GameId, type Station, stationById } from "./stations";
+import { TRACKS } from "./tracks";
 import { loadYouTubeApi } from "./youtubeApi";
 
 export interface PixelSection {
@@ -35,8 +36,8 @@ const BOUNDARY_GRACE_S = 0.75;
 const DRIFT_CHECK_MS = 10_000;
 const PIXEL_FPS = 15;
 const MAX_SKIPS = 5;
-const STATION_LABEL = STATION.name.toUpperCase();
 const AD_BREAK_LABEL = "AD BREAK";
+const NEWS_LABEL = "WEAZEL NEWS";
 const DEFAULT_VOLUME = 50;
 const VOLUME_STEP = 5;
 const VOLUME_CLOSE_MS = 1200;
@@ -69,16 +70,37 @@ interface Current {
 /** The pixel font has no accents or double quotes. */
 const pixelSafe = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/"/g, "'");
 
+/** A broadcast station's endless clock-derived schedule, with its own game's ad breaks unless they're switched off. */
+const broadcastOf = (st: Station): Broadcast | null =>
+  st.playlistId && st.game
+    ? broadcastFor(st.playlistId, currentAds() ? AD_SETS[st.game] ?? null : null, TRACKS, st.talk, st.everyPart)
+    : null;
+
+/** The GTA Radio app's MP3 bucket (Cloudflare R2), laid out as <game>/<station>/<station>.mp3. */
+const AUDIO_BASE = "https://pub-98fdd0dd88674bbf89e0c27c2a1937ca.r2.dev";
+/** Each game's commercials are one long MP3 cut at the same timestamps as the YouTube video. */
+const ADS_MP3: Partial<Record<GameId, string>> = { "gta-6": "gta-6/ads/commercials.mp3" };
+
+/** Which MP3 plays this item, or null to play it from YouTube. */
+function mp3For(st: Station, item: Item): string | null {
+  if (!st.mp3 || !st.game) return null;
+  return item.ad ? ADS_MP3[st.game] ?? null : st.mp3;
+}
+
 /** Marquee title and sub-line for whatever is on air. */
 function readout(st: Station, item: Item | null) {
-  if (st.kind === "pop" && item?.ad) return { title: item.title, sub: `Ad break · ${STATION.name}` };
-  if (st.kind === "pop") return { title: item ? item.title : "", sub: `${STATION.name} ${STATION.frequency}` };
+  if (st.kind === "broadcast" && item?.news) return { title: `Weazel News ${item.title}`, sub: st.name };
+  if (st.kind === "broadcast" && item?.ad) return { title: item.title, sub: `Ad break · ${st.name}` };
+  if (st.kind === "broadcast") return { title: item ? item.title : "", sub: st.name };
   if (st.kind === "off") return { title: "Radio off", sub: "Pick a station" };
   return { title: st.name, sub: st.host };
 }
 
-/** Long mixes have no published schedule, so everyone joins at the same point of a clock-derived loop. */
-const loopOffset = (duration: number) => (duration > 0 ? (radioNow() / 1000) % duration : 0);
+/** Station line on the pixel radio. */
+function pixelStation(st: Station, item: Item | null) {
+  if (st.kind !== "broadcast") return readout(st, item).sub;
+  return item?.news ? NEWS_LABEL : item?.ad ? AD_BREAK_LABEL : st.short.toUpperCase();
+}
 
 /**
  * Sticky "now playing" radio locked to the shared Non-Stop-Pop schedule. Over a
@@ -100,8 +122,6 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
   const [stationId, setStationId] = useState(DEFAULT_STATION_ID);
   const station = stationById(stationId);
   const stationRef = useRef<Station>(station);
-  /** Set when a long mix is loaded; the first PLAYING event seeks it onto the shared loop. */
-  const pendingLoopSync = useRef(false);
   /** What to fall back to when a picked station's stream turns out to be dead. */
   const prevStationRef = useRef<string>(station.id);
   const iconsRef = useRef(new Map<string, HTMLCanvasElement | null>());
@@ -123,6 +143,13 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
 
   const playerRef = useRef<any>(null);
   const readyRef = useRef(false);
+  /** GTA VI plays from MP3s on this element; everything else plays in the YouTube frame. */
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const engineRef = useRef<"yt" | "audio">("yt");
+  /** The MP3 loaded on the audio element, relative to the audio base. */
+  const audioFileRef = useRef<string | null>(null);
+  /** MP3s that failed to load this visit; their items fall back to YouTube. */
+  const failedMp3Ref = useRef(new Set<string>());
   const currentRef = useRef<Current | null>(null);
   const skipsRef = useRef(0);
   const iconRef = useRef<HTMLCanvasElement | null>(null);
@@ -146,9 +173,10 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
 
   /** Desktop listens at the slider's level; touch devices play at full and defer to the hardware buttons. */
   const applyVolume = useCallback(() => {
+    const { finePointer: fine, volume: v } = live.current;
+    if (audioRef.current) audioRef.current.volume = fine ? v / 100 : 1;
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
-    const { finePointer: fine, volume: v } = live.current;
     player.setVolume(fine ? v : 100);
   }, []);
 
@@ -199,42 +227,83 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     e.preventDefault();
   };
 
+  /** Hands playback to the MP3 element or the YouTube frame, silencing the other. */
+  const switchEngine = useCallback((next: "yt" | "audio") => {
+    const previous = engineRef.current;
+    engineRef.current = next;
+    if (previous === next) return;
+    if (next === "yt") audioRef.current?.pause();
+    else if (playerRef.current && readyRef.current) playerRef.current.stopVideo();
+  }, []);
+
   const play = useCallback((slot: Slot) => {
-    if (stationRef.current.kind !== "pop") return;
+    const st = stationRef.current;
+    if (st.kind !== "broadcast") return;
     currentRef.current = { item: slot.item, startMs: slot.startMs };
     setItem(slot.item);
+    const file = mp3For(st, slot.item);
+    const audio = audioRef.current;
+    if (file && audio && !failedMp3Ref.current.has(file)) {
+      switchEngine("audio");
+      const at = slot.item.start + Math.max(0, slot.offset);
+      audio.muted = live.current.muted;
+      if (audioFileRef.current === file && audio.readyState >= 1) {
+        // Ads share one commercials file and talk parts follow on, so moving between them is just a seek.
+        audio.currentTime = at;
+      } else {
+        audioFileRef.current = file;
+        // The #t fragment has the browser fetch from the live point, not the top of a multi-hour file.
+        audio.src = `${AUDIO_BASE}/${file}#t=${at.toFixed(1)}`;
+      }
+      audio.play().catch(() => {});
+      return;
+    }
+    switchEngine("yt");
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
-    const { videoId, start, duration, ad } = slot.item;
-    player.loadVideoById({ videoId, startSeconds: start + Math.max(0, slot.offset), endSeconds: ad ? start + duration : undefined });
+    const { videoId, start, duration, ad, clip } = slot.item;
+    player.loadVideoById({ videoId, startSeconds: start + Math.max(0, slot.offset), endSeconds: ad || clip ? start + duration : undefined });
     if (live.current.muted) player.mute();
-  }, []);
+  }, [switchEngine]);
+  const playRef = useRef(play);
+  playRef.current = play;
 
   /** Re-seeks if this device has wandered from the broadcast clock. */
   const checkDrift = useCallback(() => {
     const player = playerRef.current;
     const cur = currentRef.current;
-    if (!player || !readyRef.current || !cur || stationRef.current.kind !== "pop") return;
+    const b = broadcastOf(stationRef.current);
+    if (!cur || !b) return;
     const expected = (radioNow() - cur.startMs) / 1000;
     if (expected >= cur.item.duration) {
-      play(slotAt(radioNow()));
+      play(slotAt(b, radioNow()));
       return;
     }
+    if (engineRef.current === "audio") {
+      const audio = audioRef.current;
+      if (!audio || audio.paused || audio.readyState < 1) return;
+      const actual = audio.currentTime - cur.item.start;
+      if (Math.abs(actual - expected) > DRIFT_LIMIT_S) audio.currentTime = cur.item.start + Math.max(0, expected);
+      return;
+    }
+    if (!player || !readyRef.current) return;
+    if (player.getVideoData?.()?.video_id !== cur.item.videoId) return;
     const actual = (player.getCurrentTime?.() ?? 0) - cur.item.start;
-    if (Math.abs(actual - expected) > DRIFT_LIMIT_S) player.seekTo(Math.max(0, expected), true);
+    if (Math.abs(actual - expected) > DRIFT_LIMIT_S) player.seekTo(cur.item.start + Math.max(0, expected), true);
   }, [play]);
 
   useEffect(() => {
     let cancelled = false;
     const host = document.createElement("div");
     hostRef.current?.appendChild(host);
-    const initial = slotAt(Date.now());
+    const startBroadcast = broadcastOf(stationById(DEFAULT_STATION_ID))!;
+    const initial = slotAt(startBroadcast, Date.now());
     currentRef.current = { item: initial.item, startMs: initial.startMs };
     setItem(initial.item);
 
     Promise.all([loadYouTubeApi(), syncRadioClock()]).then(([YT]) => {
       if (cancelled) return;
-      const slot = slotAt(radioNow());
+      const slot = slotAt(startBroadcast, radioNow());
       currentRef.current = { item: slot.item, startMs: slot.startMs };
       setItem(slot.item);
       const first = slot.item;
@@ -250,7 +319,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
           disablekb: 1,
           rel: 0,
           start: Math.floor(first.start + slot.offset),
-          ...(first.ad ? { end: first.start + first.duration } : {}),
+          ...(first.ad || first.clip ? { end: first.start + first.duration } : {}),
         },
         events: {
           onReady: (e: any) => {
@@ -260,46 +329,37 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
               e.target.unMute();
               applyVolume();
             }
-            if (stationRef.current.kind !== "pop") tuneRef.current(stationRef.current.id, false);
+            if (stationRef.current.id !== DEFAULT_STATION_ID) tuneRef.current(stationRef.current.id, false, false);
             else e.target.playVideo();
           },
           onStateChange: (e: any) => {
+            if (engineRef.current !== "yt") return;
             const kind = stationRef.current.kind;
             if (e.data === YT.PlayerState.PLAYING) {
               skipsRef.current = 0;
               setPlaying(true);
-              if (kind === "pop") checkDrift();
-              else if (kind === "video" && pendingLoopSync.current) {
-                pendingLoopSync.current = false;
-                e.target.seekTo(loopOffset(e.target.getDuration?.() ?? 0), true);
-              }
-            } else if (e.data === YT.PlayerState.ENDED && kind === "video") {
-              e.target.seekTo(0, true);
-              e.target.playVideo();
-            } else if (e.data === YT.PlayerState.ENDED && kind === "pop") {
+              if (kind === "broadcast") checkDrift();
+            } else if (e.data === YT.PlayerState.ENDED && kind === "broadcast") {
               setPlaying(false);
+              const b = broadcastOf(stationRef.current);
+              if (!b) return;
               const cur = currentRef.current;
-              const now = slotAt(radioNow());
+              const now = slotAt(b, radioNow());
               // Listed durations are rounded, so a track can end just before its slot does.
               const sameSlot = cur && now.item === cur.item && Math.abs(now.startMs - cur.startMs) < 5000;
-              play(sameSlot ? nextSlot(now) : now);
+              play(sameSlot ? nextSlot(b, now) : now);
             } else if (e.data === YT.PlayerState.PAUSED) {
               setPlaying(false);
             }
           },
           onError: () => {
+            if (engineRef.current !== "yt") return;
             const failed = stationRef.current;
-            if (failed.kind === "video") {
-              pendingLoopSync.current = false;
-              const back = prevStationRef.current === failed.id ? DEFAULT_STATION_ID : prevStationRef.current;
-              tuneRef.current(back, false, false);
-              announceExpired(failed.id);
-              return;
-            }
             const cur = currentRef.current;
-            if (failed.kind !== "pop" || !cur || skipsRef.current >= MAX_SKIPS) return;
+            const b = broadcastOf(failed);
+            if (!b || !cur || skipsRef.current >= MAX_SKIPS) return;
             skipsRef.current += 1;
-            const next = nextSlot({ item: cur.item, startMs: cur.startMs, offset: 0 });
+            const next = nextSlot(b, { item: cur.item, startMs: cur.startMs, offset: 0 });
             play({ ...next, offset: 0, startMs: radioNow() });
           },
         },
@@ -312,8 +372,10 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     // Ads are cut out of one long video with `endSeconds`, which doesn't always fire ENDED on time.
     const boundary = window.setInterval(() => {
       const cur = currentRef.current;
-      if (!cur || stationRef.current.kind !== "pop") return;
-      if ((radioNow() - cur.startMs) / 1000 >= cur.item.duration + BOUNDARY_GRACE_S) play(slotAt(radioNow()));
+      const b = broadcastOf(stationRef.current);
+      if (!cur || !b) return;
+      const grace = engineRef.current === "audio" ? 0 : BOUNDARY_GRACE_S;
+      if ((radioNow() - cur.startMs) / 1000 >= cur.item.duration + grace) play(slotAt(b, radioNow()));
     }, BOUNDARY_CHECK_MS);
     const onVisible = () => {
       if (!document.hidden) checkDrift();
@@ -358,12 +420,84 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
     };
   }, [station.icon]);
 
+  useEffect(() => {
+    const audio = new Audio();
+    audio.preload = "auto";
+    audioRef.current = audio;
+    const active = () => engineRef.current === "audio" && !!audio.getAttribute("src");
+    const onPlaying = () => {
+      if (!active()) return;
+      skipsRef.current = 0;
+      setPlaying(true);
+    };
+    const onPause = () => {
+      if (active()) setPlaying(false);
+    };
+    /** Snaps onto the schedule once the length is known, in case the #t fragment was ignored. */
+    const onLoaded = () => {
+      const cur = currentRef.current;
+      if (!active() || !cur) return;
+      const target = cur.item.start + Math.max(0, (radioNow() - cur.startMs) / 1000);
+      if (Math.abs(audio.currentTime - target) > 1) audio.currentTime = target;
+    };
+    /** One file holds many songs or ads, so move on as soon as this item's stretch of it is done. */
+    const onTime = () => {
+      const cur = currentRef.current;
+      if (!active() || !cur || audio.seeking) return;
+      if (audio.currentTime >= cur.item.start + cur.item.duration) {
+        const b = broadcastOf(stationRef.current);
+        if (b) playRef.current(nextSlot(b, { item: cur.item, startMs: cur.startMs, offset: 0 }));
+      }
+    };
+    /** A missing or unreachable MP3 plays from YouTube instead for the rest of the visit. */
+    const onError = () => {
+      if (!active()) return;
+      if (audioFileRef.current) failedMp3Ref.current.add(audioFileRef.current);
+      audioFileRef.current = null;
+      audio.removeAttribute("src");
+      const b = broadcastOf(stationRef.current);
+      if (b) playRef.current(slotAt(b, radioNow()));
+    };
+    audio.addEventListener("playing", onPlaying);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("loadedmetadata", onLoaded);
+    audio.addEventListener("timeupdate", onTime);
+    audio.addEventListener("error", onError);
+    applyVolume();
+    return () => {
+      audio.removeEventListener("playing", onPlaying);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("loadedmetadata", onLoaded);
+      audio.removeEventListener("timeupdate", onTime);
+      audio.removeEventListener("error", onError);
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      audioRef.current = null;
+    };
+  }, [applyVolume]);
+
+  useEffect(
+    () =>
+      onAdsChange(() => {
+        const b = broadcastOf(stationRef.current);
+        if (b) playRef.current(slotAt(b, radioNow()));
+      }),
+    [],
+  );
+
   const unmute = useCallback(() => {
     setMuted(false);
     live.current.muted = false;
     if (live.current.finePointer) {
       window.clearTimeout(volCloseTimer.current);
       setVolOpen(true);
+    }
+    const audio = audioRef.current;
+    if (audio) {
+      audio.muted = false;
+      applyVolume();
+      if (engineRef.current === "audio" && audio.paused && audio.getAttribute("src")) audio.play().catch(() => {});
     }
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
@@ -382,20 +516,14 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
       if (withSound && st.kind !== "off") unmute();
       const player = playerRef.current;
       const ready = player && readyRef.current;
-      if (st.kind === "pop") {
-        play(slotAt(radioNow()));
-        if (ready) player.playVideo();
-      } else if (st.kind === "video") {
-        currentRef.current = null;
-        pendingLoopSync.current = true;
-        if (ready) {
-          player.loadVideoById({ videoId: st.videoId, startSeconds: 0 });
-          if (live.current.muted) player.mute();
-        }
+      const b = broadcastOf(st);
+      if (b) {
+        skipsRef.current = 0;
+        play(slotAt(b, radioNow()));
       } else {
         currentRef.current = null;
-        pendingLoopSync.current = false;
         setPlaying(false);
+        audioRef.current?.pause();
         if (ready) player.stopVideo();
       }
     },
@@ -406,6 +534,12 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
 
   useEffect(() => onStationRequest((id) => tuneRef.current(id, true)), []);
 
+  useEffect(() => {
+    const kind = station.kind;
+    const label = kind === "off" ? "Radio" : item?.news && kind === "broadcast" ? "Weazel News" : item?.ad && kind === "broadcast" ? "Ad break" : "Now playing";
+    announceNowPlaying({ label, track: kind === "broadcast" && item ? item.title : null });
+  }, [station, item]);
+
   const toggleMute = () => {
     const player = playerRef.current;
     if (muted) {
@@ -414,7 +548,9 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
         return;
       }
       unmute();
-      if (player && readyRef.current && stationRef.current.kind === "pop") {
+      if (engineRef.current === "audio") {
+        checkDrift();
+      } else if (player && readyRef.current && stationRef.current.kind === "broadcast") {
         if (player.getPlayerState() !== window.YT?.PlayerState?.PLAYING) {
           const cur = currentRef.current;
           if (cur) player.seekTo(cur.item.start + Math.max(0, (radioNow() - cur.startMs) / 1000), true);
@@ -429,6 +565,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
       setMuted(true);
       setVolOpen(false);
       player?.mute?.();
+      if (audioRef.current) audioRef.current.muted = true;
     }
   };
 
@@ -480,11 +617,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
       const t = now / 1000;
       const audible = pl && !m;
       let progress = 0;
-      if (st.kind === "pop" && cur) progress = (radioNow() - cur.startMs) / 1000 / cur.item.duration;
-      else if (st.kind === "video" && readyRef.current) {
-        const dur = playerRef.current?.getDuration?.() ?? 0;
-        progress = dur > 0 ? (playerRef.current?.getCurrentTime?.() ?? 0) / dur : 0;
-      }
+      if (st.kind === "broadcast" && cur) progress = (radioNow() - cur.startMs) / 1000 / cur.item.duration;
 
       if (smoothShown) {
         if (progressRef.current) progressRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, progress))})`;
@@ -508,7 +641,7 @@ export default function FloatingRadio({ sections }: { sections: PixelSection[] }
         drawPixelRadio(ctx, {
           t,
           title: pixelSafe(r.title),
-          station: pixelSafe(st.kind === "pop" ? (cur?.item.ad ? AD_BREAK_LABEL : STATION_LABEL) : r.sub),
+          station: pixelSafe(pixelStation(st, cur ? cur.item : null)),
           progress,
           muted: m,
           live: audible,

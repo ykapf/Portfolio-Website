@@ -71,13 +71,8 @@ export default function MediaShowcase({ id = "media" }: { id?: string }) {
           <h2 id={`${id}-title`} className="headlineFont mt-4 text-6xl leading-[0.95] md:text-7xl">
             Media
           </h2>
-          <div className="mt-8 max-w-[38rem] space-y-4 text-lg font-light leading-relaxed text-[#f5f0e6]/80">
-            <p>
-              A distraction-free YouTube viewer. Paste a video or playlist link and it plays in a clean embedded player, without the ads,
-              recommendations and comments around it.
-            </p>
-            <p>It understands normal video links, playlists, short youtu.be links and Shorts, and a video inside a playlist keeps the playlist queued.</p>
-            <p>Try it here: paste a link into the box and it loads on its own after a second, or press Enter.</p>
+          <div className="mt-8 max-w-[38rem] text-lg font-light leading-relaxed text-[#f5f0e6]/80">
+            <p>YouTube without the ads and clutter. Paste a link below.</p>
           </div>
           <ul className="mt-8 flex flex-wrap gap-2 text-xs uppercase tracking-[0.2em] text-[#f5f0e6]/60" aria-label="Built with">
             {["Next.js", "React", "TypeScript", "Tailwind CSS", "YouTube Embed"].map((t) => (
