@@ -11,7 +11,7 @@ const SITEMAP: { heading: string; links: { label: string; href: string; external
     heading: "Projects",
     links: [
       { label: "Media", href: "/#media" },
-      { label: "GTA V Radio", href: "/#gta-radio" },
+      { label: "GTA Radio", href: "/#gta-radio" },
     ],
   },
   {

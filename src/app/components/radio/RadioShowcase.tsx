@@ -107,7 +107,7 @@ const segmentClass = (active: boolean) =>
 const linkClass =
   "custom-cursor-clickable inline-flex items-center gap-2 border border-[#f5f0e6] px-5 py-3 uppercase tracking-[0.15em] text-[#f5f0e6] transition-colors duration-200 hover:bg-[#f5f0e6] hover:text-black focus-visible:bg-[#f5f0e6] focus-visible:text-black focus-visible:outline-none";
 
-/** Introduces the GTA V Radio project and lets you retune the floating radio inline. */
+/** Introduces the GTA Radio project and lets you retune the floating radio inline. */
 export default function RadioShowcase({ id = "gta-radio" }: { id?: string }) {
   const [onAir, setOnAir] = useState<string | null>(null);
   const [expired, setExpired] = useState<string[]>([]);
@@ -140,9 +140,9 @@ export default function RadioShowcase({ id = "gta-radio" }: { id?: string }) {
     <section id={id} aria-labelledby={`${id}-title`} className="relative z-10 w-full scroll-mt-0 bg-black text-[#f5f0e6]">
       <div className="grid gap-12 px-6 py-24 md:px-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16 lg:px-24">
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <p className="text-xs uppercase tracking-[0.3em] text-[#f5f0e6]/50">Project — GTA V Radio</p>
+          <p className="text-xs uppercase tracking-[0.3em] text-[#f5f0e6]/50">Project — GTA Radio</p>
           <h2 id={`${id}-title`} className="headlineFont mt-4 text-6xl leading-[0.95] md:text-7xl">
-            GTA V Radio
+            GTA Radio
           </h2>
           <div className="mt-8 max-w-[38rem] text-lg font-light leading-relaxed text-[#f5f0e6]/80">
             <p>GTA radio in your browser, synced so everyone hears the same song. Pick a station on the wheel.</p>

@@ -23,8 +23,8 @@ export default function Home() {
     },
     {
       href: "#gta-radio",
-      title: "GTA V Radio",
-      description: "Listen to GTA V radio stations online.",
+      title: "GTA Radio",
+      description: "Listen to GTA radio stations online.",
     },
   ];
 
