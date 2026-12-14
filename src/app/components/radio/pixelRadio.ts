@@ -1,8 +1,25 @@
 import { CYAN, GOLD, METER_LIT, METER_OFF, OUTLINE, PINK, text } from "../retro-racer/hud";
 import { forEachTextPixel, textWidth } from "../retro-racer/font";
 
-/** "neon" matches the racer's HUD; "win95" matches the YKAPF 95 desktop. */
-export type RadioSkin = "neon" | "win95";
+/** "neon" matches the racer's HUD; "win95" matches the YKAPF 95 desktop; "station" matches the vending machine's station board. */
+export type RadioSkin = "neon" | "win95" | "station";
+
+/** A platform departure board: brushed metal frame, black panel, amber LED text, the machine's red key. */
+const ST = {
+  frame: "#b8bec7",
+  frameHi: "#e4e8ee",
+  frameDk: "#6d747e",
+  outline: "#14161a",
+  panel: "#0d0f12",
+  panelHi: "#1c2027",
+  amber: "#ffb020",
+  amberHi: "#ffd23d",
+  amberDim: "#3a2a0c",
+  green: "#5dff8a",
+  red: "#d62a2a",
+  redHi: "#f0503f",
+  redDk: "#7c120c",
+};
 
 const W95 = {
   face: "#c0c0c0",
@@ -169,9 +186,47 @@ function drawWin95Volume(ctx: CanvasRenderingContext2D, volume: number, active: 
   bevel(ctx, tr.x - 3, ky - 3, tr.w + 6, 7, true, active ? W95.light : W95.face);
 }
 
+function stationFrame(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  rect(ctx, ST.outline, 0, 0, W, H);
+  rect(ctx, ST.frame, 1, 1, W - 2, H - 2);
+  rect(ctx, ST.frameHi, 1, 1, W - 2, 1);
+  rect(ctx, ST.frameDk, 1, H - 2, W - 2, 1);
+  rect(ctx, ST.outline, 2, 2, W - 4, H - 4);
+  rect(ctx, ST.panel, 3, 3, W - 6, H - 6);
+  rect(ctx, ST.panelHi, 3, 3, W - 6, 1);
+  // Corner bolts.
+  for (const [x, y] of [
+    [1, 1],
+    [W - 2, 1],
+    [1, H - 2],
+    [W - 2, H - 2],
+  ])
+    rect(ctx, ST.frameDk, x, y, 1, 1);
+}
+
+function drawStationVolume(ctx: CanvasRenderingContext2D, volume: number, active: boolean) {
+  const W = VOL.w;
+  const H = VOL.h;
+  ctx.clearRect(0, 0, W, H);
+  stationFrame(ctx, W, H);
+  plain(ctx, String(volume), Math.floor(W / 2), 4, ST.amberHi, "center");
+  const tr = VOL_TRACK;
+  rect(ctx, ST.amberDim, tr.x, tr.y, tr.w, tr.h);
+  const filled = Math.round((volume / 100) * tr.h);
+  for (let i = 0; i < filled; i += 2) rect(ctx, ST.amber, tr.x, tr.y + tr.h - 1 - i, tr.w, 1);
+  const ky = tr.y + tr.h - filled;
+  rect(ctx, ST.outline, tr.x - 3, ky - 2, tr.w + 6, 5);
+  rect(ctx, active ? ST.redHi : ST.red, tr.x - 2, ky - 1, tr.w + 4, 3);
+  rect(ctx, ST.redDk, tr.x - 2, ky + 1, tr.w + 4, 1);
+}
+
 export function drawPixelVolume(ctx: CanvasRenderingContext2D, volume: number, active: boolean, skin: RadioSkin = "neon") {
   if (skin === "win95") {
     drawWin95Volume(ctx, volume, active);
+    return;
+  }
+  if (skin === "station") {
+    drawStationVolume(ctx, volume, active);
     return;
   }
   const W = VOL.w;
@@ -258,9 +313,61 @@ function drawWin95Radio(ctx: CanvasRenderingContext2D, s: PixelRadioState) {
   speaker(ctx, s.muted, W95.black, s.muteHover ? 1 : 0);
 }
 
+/** The same layout as a dot-matrix departure board on the platform. */
+function drawStationRadio(ctx: CanvasRenderingContext2D, s: PixelRadioState) {
+  const W = RADIO_W;
+  const H = RADIO_H;
+  ctx.clearRect(0, 0, W, H);
+  stationFrame(ctx, W, H);
+
+  const ic = BOX.icon;
+  rect(ctx, ST.frameDk, ic.x - 1, ic.y - 1, ic.w + 2, ic.h + 2);
+  rect(ctx, "#f2efe8", ic.x, ic.y, ic.w, ic.h);
+  if (s.icon) ctx.drawImage(s.icon, ic.x, ic.y);
+
+  plain(ctx, "NOW PLAYING", BOX.label.x, BOX.label.y, ST.amber);
+  const eq = BOX.eq;
+  eqLevels(s.t, s.live).forEach((lvl, i) => {
+    const h = Math.max(1, Math.round(lvl * eq.h));
+    const x = eq.x + i * 3;
+    rect(ctx, ST.amberDim, x, eq.y, 2, eq.h);
+    rect(ctx, s.live ? ST.amberHi : ST.amberDim, x, eq.y + eq.h - h, 2, h);
+  });
+
+  const tb = BOX.title;
+  const title = s.title.toUpperCase();
+  const tw = textWidth(title);
+  const off = marqueeOffset(s.t, tw, tb.w);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(tb.x - 1, tb.y - 1, tb.w + 2, tb.h + 2);
+  ctx.clip();
+  const x0 = tb.x - Math.floor(off);
+  plain(ctx, title, x0, tb.y, ST.amberHi);
+  if (tw > tb.w) plain(ctx, title, x0 + tw + MARQUEE_GAP, tb.y, ST.amberHi);
+  ctx.restore();
+
+  plain(ctx, s.station.toUpperCase(), BOX.station.x, BOX.station.y, ST.green);
+
+  const pb = BOX.progress;
+  rect(ctx, ST.amberDim, pb.x, pb.y, pb.w, pb.h);
+  const filled = Math.round(Math.max(0, Math.min(1, s.progress)) * pb.w);
+  for (let x = 0; x < filled; x += 2) rect(ctx, ST.amber, pb.x + x, pb.y, 1, pb.h);
+
+  const mb = BOX.mute;
+  rect(ctx, ST.outline, mb.x, mb.y, mb.w, mb.h);
+  rect(ctx, s.muteHover ? ST.redHi : ST.red, mb.x + 1, mb.y + 1, mb.w - 2, mb.h - 2);
+  rect(ctx, ST.redDk, mb.x + 1, mb.y + mb.h - 2, mb.w - 2, 1);
+  speaker(ctx, s.muted, "#ffffff");
+}
+
 export function drawPixelRadio(ctx: CanvasRenderingContext2D, s: PixelRadioState, skin: RadioSkin = "neon") {
   if (skin === "win95") {
     drawWin95Radio(ctx, s);
+    return;
+  }
+  if (skin === "station") {
+    drawStationRadio(ctx, s);
     return;
   }
   const W = RADIO_W;

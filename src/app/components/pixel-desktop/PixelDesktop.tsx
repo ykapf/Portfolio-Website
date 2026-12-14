@@ -204,8 +204,12 @@ export default function PixelDesktop({ id = "pixel-desktop" }: { id?: string }) 
       <nav className="sr-only" aria-label="Desktop shortcuts">
         <a href="#media">Media</a>
         <a href="#gta-radio">GTA Radio</a>
-        <a href={GITHUB_URL}>GitHub</a>
-        <a href={LINKEDIN_URL}>LinkedIn</a>
+        <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
+          GitHub
+        </a>
+        <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer">
+          LinkedIn
+        </a>
       </nav>
     </section>
   );
