@@ -345,7 +345,7 @@ export class Clouds {
    * and, as p rises, the camera flies forward and they swell out past the edges.
    */
   curtain(v: View, p: number, since = 0) {
-    const q = clamp01(p / 0.55);
+    const q = clamp01(p);
     if (q >= 1) return;
     const { W, H } = v;
     const span = Math.max(W, H * 0.9);
@@ -359,7 +359,8 @@ export class Clouds {
       // They drift apart sideways from the moment they appear, through the hold and the fly-in.
       const drift = (fx < 0.5 ? -1 : 1) * since * W * 0.014 * (0.5 + fw);
       const x = cx + (fx * W + drift - cx) * z - (s.w * z) / 2;
-      const y = cy + (fy * H - cy) * z - s.h * z;
+      // Sinking a little as they pass, so the low ones clear the bottom of the frame.
+      const y = cy + (fy * H - cy) * z - s.h * z + q * H * 0.1;
       blitScaled(v, s, x, y, z);
     }
   }
