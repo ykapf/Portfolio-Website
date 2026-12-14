@@ -12,6 +12,7 @@ const SITEMAP: { heading: string; links: { label: string; href: string; external
     links: [
       { label: "Media", href: "/#media" },
       { label: "GTA Radio", href: "/#gta-radio" },
+      // { label: "The Big Hunt 2", href: "/#big-hunt-2" },
     ],
   },
   {

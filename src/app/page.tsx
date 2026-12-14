@@ -4,30 +4,22 @@ import KaplanShowcase from "./components/kaplan/KaplanShowcase";
 import MediaShowcase from "./components/media/MediaShowcase";
 import PixelDesktop from "./components/pixel-desktop/PixelDesktop";
 import PixelHero from "./components/PixelHero";
+// Hidden for now; add back with <BigHuntShowcase id="big-hunt-2" /> below.
+// import BigHuntShowcase from "./components/bighunt/BigHuntShowcase";
 import FloatingRadio, { type PixelSection } from "./components/radio/FloatingRadio";
 import RadioShowcase from "./components/radio/RadioShowcase";
 import SiteFooter from "./components/SiteFooter";
 import SmoothHashLinks from "./components/SmoothHashLinks";
+import PortfolioFooter from "./components/vending/PortfolioFooter";
+import PortfolioReveal from "./components/vending/PortfolioReveal";
 
 const PIXEL_SECTIONS: PixelSection[] = [
   { id: "pixel-hero", skin: "neon" },
+  { id: "vending", skin: "station" },
   { id: "pixel-desktop", skin: "win95" },
 ];
 
 export default function Home() {
-  const links = [
-    {
-      href: "#media",
-      title: "Media",
-      description: "Watch Youtube videos without ads.",
-    },
-    {
-      href: "#gta-radio",
-      title: "GTA Radio",
-      description: "Listen to GTA radio stations online.",
-    },
-  ];
-
   return (
     <>
       {/* Full-screen intro — pixel remake of outrun scene */}
@@ -50,36 +42,13 @@ export default function Home() {
         <div className="relative z-10">
           <Footer />
           {/* Hero Section */}
-          <div className="flex flex-col items-center justify-center min-h-[70vh] text-center headlineFont capitalize ">
-            <div className="text-[15vw] -rotate-90 md:text-[8vw] md:rotate-0  mb-4 ">Portfolio</div>
-          </div>
-
-          {/* Projects Section */}
-          <div
-            id="projects"
-            className="w-full grid grid-cols-1 lg:grid-cols-2 gap-12 px-6 md:px-24 lg:px-32 py-24     
-            col-span-4 lg:col-span-2 lg:col-start-2    text-center items-stretch justify-center uppercase text-[25px]   text-[#f5f0e6]      
-        "
-          >
-            {links.map(({ href, title, description }, index) => (
-              <div
-                key={index}
-                className="group p-6 border border-[#f5f0e6]   custom-cursor-clickable outline pb-[10px] hover:bg-[#f5f0e6]  hover:text-black font-light  transition ease-in-out duration-200 delay-50"
-              >
-                <a href={href} className={`custom-cursor-clickable     `}>
-                  <h2 className="custom-cursor-clickable ">
-                    {title}
-                    <span className="custom-cursor-clickable  ">-&gt;</span>
-                  </h2>
-                  <p className="custom-cursor-clickable  font-medium text-xl pt-4">{description}</p>
-                </a>
-              </div>
-            ))}
-          </div>
+          <PortfolioReveal />
+          <PortfolioFooter />
         </div>
       </div>
       <PixelDesktop id="pixel-desktop" />
       <RadioShowcase id="gta-radio" />
+      {/* <BigHuntShowcase id="big-hunt-2" /> */}
       <MediaShowcase id="media" />
       <KaplanShowcase id="kaplan-construction" />
       <SiteFooter />
