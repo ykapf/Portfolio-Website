@@ -73,12 +73,13 @@ const KEYS = ["A", "B", "C", "D", "1", "2", "3", "4", "5", "6", "7", "8", "9", "
 
 /** Intro, in seconds from the scene opening. */
 // One continuous push: the camera flies through the clouds and on into the machine.
+// The clouds part slowly and smoothly; the push-in starts as they thin out and carries on after.
 const PART_AT = 0;
-const PART = 1.3;
-const MACHINE_AT = 0.3;
-const MACHINE_IN = 0.9;
-const ZOOM_AT = 0.1;
-const ZOOM = 3.4;
+const PART = 3;
+const MACHINE_AT = 0.6;
+const MACHINE_IN = 1;
+const ZOOM_AT = 1.6;
+const ZOOM = 3;
 const READY_AT = ZOOM_AT + ZOOM;
 /** Seconds without input before the camera eases back to show the station. */
 const AFK_AFTER = 14;
@@ -1225,10 +1226,10 @@ export function createVending(
     }
 
     // Fly through the clouds, in screen space over everything.
-    const p = easeOut(clamp01((intro() - PART_AT) / PART));
-    if (p < 1) {
+    const p = easeInOut(clamp01((intro() - PART_AT) / PART));
+    if (p < 1 || intro() < ZOOM_AT + ZOOM) {
       // Only open sky behind the opening clouds; the station dissolves in as the camera flies through.
-      const skyOnly = 1 - clamp01((p / 0.55 - 0.15) / 0.45);
+      const skyOnly = 1 - clamp01((p - 0.15) / 0.55);
       if (skyOnly > 0) {
         for (let i = 0; i < buf.length; i++) {
           if (bayer(i % W, (i / W) | 0) < skyOnly) {
@@ -1237,7 +1238,9 @@ export function createVending(
           }
         }
       }
-      clouds.curtain({ g, buf, W, H, clock, sky }, p, holdAt === Number.POSITIVE_INFINITY ? 0 : clock - holdAt);
+      // Once the camera starts pushing in, give the last clouds a gentle nudge so none linger.
+      const push = clamp01((intro() - ZOOM_AT) / ZOOM);
+      clouds.curtain({ g, buf, W, H, clock, sky }, Math.min(1, p + push * 0.9 + push * push * 2), holdAt === Number.POSITIVE_INFINITY ? 0 : clock - holdAt);
     }
 
     // Back from the close-up: fade out of white.
@@ -1284,6 +1287,25 @@ export function createVending(
     }
   }
 
+  /**
+   * Maps a point placed for the pulled-back shot to the current camera, damped by depth
+   * (0 = at infinity, 1 = moves with the platform), matching the skyline's parallax.
+   */
+  function cameraFor(depth: number) {
+    const at = (z: number) => {
+      const [w, y] = frame(z);
+      const u = w / 100;
+      return { u, cx: Math.floor((W - w) / 2) + w / 2, backY: y + Math.round(w / 0.62) - 14 * u };
+    };
+    const wide = at(0);
+    const now = at(camZ);
+    const rest = H * 0.62;
+    const s = (1 + (now.u - 1) * depth) / (1 + (wide.u - 1) * depth);
+    const bw = rest + (wide.backY - rest) * depth;
+    const bn = rest + (now.backY - rest) * depth;
+    return { s, x: (x: number) => now.cx + (x - wide.cx) * s, y: (y: number) => bn + (y - bw) * s };
+  }
+
   let backImg: ImageData | null = null;
   let backCanvas: HTMLCanvasElement | null = null;
 
@@ -1292,16 +1314,22 @@ export function createVending(
     bgCtx.imageSmoothingEnabled = false;
     bgCtx.drawImage(skyCanvas, 0, 0, W * px, H * px);
     sunPulse();
-    const glide = (list: { s: Sprite; x: number; y: number }[]) => {
-      for (const c of list) bgCtx.drawImage(spriteCanvas(c.s), Math.round(c.x * px), Math.round(c.y * px), c.s.w * px, c.s.h * px);
+    // Clouds, balloon and blimp are placed for the pulled-back shot, then follow the camera
+    // with depth like the city does: the further away, the less they zoom and shift.
+    const glide = (list: { s: Sprite; x: number; y: number }[], depth: number) => {
+      const t = cameraFor(depth);
+      for (const c of list) {
+        bgCtx.drawImage(spriteCanvas(c.s), Math.round(t.x(c.x) * px), Math.round(t.y(c.y) * px), Math.round(c.s.w * t.s * px), Math.round(c.s.h * t.s * px));
+      }
     };
-    for (const list of [FAR_CLOUDS, MID_CLOUDS]) glide(clouds.placed(W, H, clock, list));
+    glide(clouds.placed(W, H, clock, FAR_CLOUDS), 0.15);
+    glide(clouds.placed(W, H, clock, MID_CLOUDS), 0.25);
     if (backImg && backCanvas) {
       backCanvas.getContext("2d")?.putImageData(backImg, 0, 0);
       bgCtx.drawImage(backCanvas, 0, 0, W * px, H * px);
     }
     // The balloon and the blimp glide in front of the city.
-    glide(slowFlyers(W, H, clock));
+    glide(slowFlyers(W, H, clock), 0.35);
   }
 
   const anchor = (): Anchor => ({ mx, my, mw, mh, cx: mx + mw / 2, gy: my + mh, u: mw / 100 });
