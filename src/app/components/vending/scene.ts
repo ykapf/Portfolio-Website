@@ -211,7 +211,7 @@ function makeSprite(item: VendItem, colW: number, maxH: number, label = false): 
   } else if (item.shape === "can" || item.shape === "soda") {
     w = Math.round(colW * 0.58);
     h = Math.round(w * 1.65);
-  } else if (item.shape === "box") {
+  } else if (item.shape === "box" || item.shape === "tiles") {
     w = Math.round(colW * 0.74);
     h = Math.round(w * 1.25);
   } else if (item.shape === "bar") {
@@ -304,6 +304,29 @@ function makeSprite(item: VendItem, colW: number, maxH: number, label = false): 
   } else if (item.shape === "box") {
     for (let x = 0; x < w; x++) (set(x, 0, light), set(x, h - 1, dark));
     for (let y = 2; y < 2 + band; y++) for (let x = edge; x < w - edge; x++) set(x, y, ink);
+  } else if (item.shape === "tiles") {
+    // A box printed like the Diskli app icon: rounded dark tile with coloured treemap blocks.
+    for (const [x, y] of [
+      [0, 0],
+      [w - 1, 0],
+      [0, h - 1],
+      [w - 1, h - 1],
+    ])
+      set(x, y, 0);
+    const pad = Math.max(1, Math.round(w * 0.14));
+    const gap = Math.max(1, Math.round(w * 0.06));
+    const top = Math.round(h * 0.22);
+    const bottom = h - pad;
+    const split = Math.round(pad + (w - 2 * pad) * 0.55);
+    const block = (x0: number, y0: number, x1: number, y1: number, c: number) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, c);
+    };
+    block(pad, top, split - gap, bottom, P("#a96cf2"));
+    const rh = bottom - top;
+    block(split, top, w - pad, top + Math.round(rh * 0.5) - gap, P("#4cc76a"));
+    block(split, top + Math.round(rh * 0.5), w - pad, top + Math.round(rh * 0.78) - gap, P("#3d8bf0"));
+    block(split, top + Math.round(rh * 0.78), w - pad, bottom, P("#f5a23d"));
+    for (let x = 0; x < w; x++) set(x, 0, light);
   } else if (item.shape === "bar") {
     // A chocolate bar stood on end: crimped wrapper at top and bottom, a logo band across the middle.
     for (let y = 0; y < h; y++) (set(0, y, dark), set(w - 1, y, dark));
@@ -467,6 +490,8 @@ function makeSprite(item: VendItem, colW: number, maxH: number, label = false): 
     const r = Math.max(2.5, w * 0.24);
     disc(set, (w - 1) / 2, cy, r, ink);
     if (r >= 3) glyph(letter, Math.round((w - 1) / 2 - 1), cy - 2, P("#fff6e6"), 1);
+  } else if (item.shape === "tiles") {
+    // The blocks are the logo.
   } else if (item.shape === "bag") {
     // The classic crisp-packet badge: a golden sun with a red banner ribbon across it.
     const cy = Math.round(h * 0.4);

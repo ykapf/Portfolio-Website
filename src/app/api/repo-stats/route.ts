@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 const REVALIDATE = 300;
-const ALLOWED = new Set(["ykapf/GTAV-Radio", "ykapf/The-Big-Hunt-2"]);
+const ALLOWED = new Set(["ykapf/GTAV-Radio", "ykapf/The-Big-Hunt-2", "ykapf/diskli"]);
 
 export interface RepoStats {
   repo: string;

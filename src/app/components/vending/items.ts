@@ -7,8 +7,8 @@
 
 import { GITHUB_URL, LINKEDIN_URL } from "../pixel-desktop/ui";
 
-/** Crisps, can, lemon-lime soda can, box, chocolate bar, wide chocolate slab, bottle, popcorn, sweets pouch. */
-export type Shape = "bag" | "can" | "soda" | "box" | "bar" | "slab" | "bottle" | "popcorn" | "candy";
+/** Crisps, can, lemon-lime soda can, box, app-icon tile box, chocolate bar, wide chocolate slab, bottle, popcorn, sweets pouch. */
+export type Shape = "bag" | "can" | "soda" | "box" | "tiles" | "bar" | "slab" | "bottle" | "popcorn" | "candy";
 
 export interface VendItem {
   code: string;
@@ -38,6 +38,7 @@ const PROJECTS: Record<string, Omit<VendItem, "code">> = {
   B4: { name: "Racer", href: "#pixel-hero", shape: "bottle", color: "#3b1f14", ink: "#d6202b" },
   C1: { name: "Manhattan", href: "https://www.manhattan-events.co.uk/", shape: "candy", color: "#ffcd28", ink: "#5b3a1e" },
   C5: { name: "GitHub", href: GITHUB_URL, shape: "bar", color: "#5b3a1e", ink: "#2f6fd6" },
+  D1: { name: "Diskli", href: "#diskli", shape: "tiles", color: "#1c1c22", ink: "#a96cf2" },
   D3: { name: "LinkedIn", href: LINKEDIN_URL, shape: "can", color: "#0b3c9e", ink: "#ffffff" },
   // D5: { name: "Big Hunt 2", href: "#big-hunt-2", shape: "bag", color: "#c026d3", ink: "#ffffff" },
 };
