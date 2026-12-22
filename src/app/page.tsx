@@ -7,6 +7,7 @@ import PixelHero from "./components/PixelHero";
 // Hidden for now; add back with <BigHuntShowcase id="big-hunt-2" /> below.
 // import BigHuntShowcase from "./components/bighunt/BigHuntShowcase";
 import DiskliShowcase from "./components/diskli/DiskliShowcase";
+import LobbvShowcase from "./components/lobbv/LobbvShowcase";
 import FloatingRadio, { type PixelSection } from "./components/radio/FloatingRadio";
 import RadioShowcase from "./components/radio/RadioShowcase";
 import SiteFooter from "./components/SiteFooter";
@@ -52,6 +53,7 @@ export default function Home() {
       <DiskliShowcase id="diskli" />
       {/* <BigHuntShowcase id="big-hunt-2" /> */}
       <MediaShowcase id="media" />
+      <LobbvShowcase id="lobbv" />
       <KaplanShowcase id="kaplan-construction" />
       <SiteFooter />
     </>
