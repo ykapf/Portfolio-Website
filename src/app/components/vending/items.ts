@@ -39,8 +39,9 @@ const PROJECTS: Record<string, Omit<VendItem, "code">> = {
   C1: { name: "Manhattan", href: "https://www.manhattan-events.co.uk/", shape: "candy", color: "#ffcd28", ink: "#5b3a1e" },
   C5: { name: "GitHub", href: GITHUB_URL, shape: "bar", color: "#5b3a1e", ink: "#2f6fd6" },
   D1: { name: "Diskli", href: "#diskli", shape: "tiles", color: "#1c1c22", ink: "#a96cf2" },
+  D5: { name: "lobbv", href: "https://www.lobbv.com", shape: "box", color: "#ffd23d", ink: "#111111" },
   D3: { name: "LinkedIn", href: LINKEDIN_URL, shape: "can", color: "#0b3c9e", ink: "#ffffff" },
-  // D5: { name: "Big Hunt 2", href: "#big-hunt-2", shape: "bag", color: "#c026d3", ink: "#ffffff" },
+  // D4: { name: "Big Hunt 2", href: "#big-hunt-2", shape: "bag", color: "#c026d3", ink: "#ffffff" },
 };
 
 /** Filler stock for slots without a project yet, so the machine never looks empty. */
