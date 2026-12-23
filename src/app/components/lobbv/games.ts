@@ -39,4 +39,5 @@ export const GAMES: LobbvGame[] = [
   { id: "two-truths", name: "Two Truths" },
   { id: "cheat", name: "Cheat" },
   { id: "same-brain", name: "Same Brain" },
+  { id: "big-hunt", name: "The Big Hunt" },
 ];
