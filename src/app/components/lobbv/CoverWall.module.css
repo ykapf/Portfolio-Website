@@ -1,0 +1,99 @@
+.wall {
+  --tile: 13rem;
+  --gap: 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.row {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+}
+
+.track {
+  display: flex;
+  width: max-content;
+  animation: drift 70s linear infinite;
+}
+
+.row:nth-child(even) .track {
+  animation-direction: reverse;
+  animation-duration: 85s;
+}
+
+.wall:hover .track,
+.wall:focus-within .track {
+  animation-play-state: paused;
+}
+
+.set {
+  display: flex;
+  gap: var(--gap);
+  padding-right: var(--gap);
+}
+
+.tile {
+  display: block;
+  width: var(--tile);
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #141312;
+  transition: background-color 200ms, color 200ms;
+}
+
+.cover {
+  overflow: hidden;
+}
+
+.cover img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 300ms ease-out;
+}
+
+.tile:hover,
+.tile:focus-visible {
+  background: #ffd23f;
+  color: #0a090c;
+  outline: none;
+}
+
+.tile:hover img,
+.tile:focus-visible img {
+  transform: scale(1.06);
+}
+
+@keyframes drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 767px) {
+  .wall {
+    --tile: 9.5rem;
+    --gap: 0.625rem;
+  }
+}
+
+/* No drifting: each row becomes a normal sideways scroller. */
+@media (prefers-reduced-motion: reduce) {
+  .row {
+    overflow-x: auto;
+  }
+
+  .track {
+    animation: none;
+  }
+
+  .copy {
+    display: none;
+  }
+
+  .cover img {
+    transition: none;
+  }
+}
