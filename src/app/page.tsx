@@ -12,6 +12,7 @@ import FloatingRadio, { type PixelSection } from "./components/radio/FloatingRad
 import RadioShowcase from "./components/radio/RadioShowcase";
 import SiteFooter from "./components/SiteFooter";
 import SmoothHashLinks from "./components/SmoothHashLinks";
+import SupportToast from "./components/SupportToast";
 import PortfolioFooter from "./components/vending/PortfolioFooter";
 import PortfolioReveal from "./components/vending/PortfolioReveal";
 
@@ -29,6 +30,7 @@ export default function Home() {
       <SmoothHashLinks />
       <PixelHero />
       <FloatingRadio sections={PIXEL_SECTIONS} />
+      <SupportToast />
 
       <div className="relative flex flex-col min-h-screen  text-[#f5f0e6]">
         {/* Vertical Grid Background */}

@@ -5,6 +5,7 @@ import Link from "next/link";
 // Profile links shown in the footer sitemap.
 const GITHUB_URL = "https://github.com/ykapf";
 const LINKEDIN_URL = "https://www.linkedin.com/in/yusuf-deniz-k-523a741b7/";
+const SUPPORT_URL = "https://buymeacoffee.com/ykapf";
 
 const SITEMAP: { heading: string; links: { label: string; href: string; external?: boolean }[] }[] = [
   {
@@ -22,6 +23,7 @@ const SITEMAP: { heading: string; links: { label: string; href: string; external
     links: [
       { label: "GitHub", href: GITHUB_URL, external: true },
       { label: "LinkedIn", href: LINKEDIN_URL, external: true },
+      { label: "Buy me a coffee", href: SUPPORT_URL, external: true },
     ],
   },
 ];
